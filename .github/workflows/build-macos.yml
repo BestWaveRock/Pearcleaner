@@ -17,10 +17,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   APP_VERSION: ${{ vars.APP_VERSION || '5.4.3' }}
   APP_BUILD: ${{ vars.APP_BUILD || '121' }}
@@ -29,7 +25,7 @@ env:
 jobs:
   build:
     name: Build Pearcleaner.app
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
 
     steps:
@@ -40,6 +36,13 @@ jobs:
 
       - name: Show toolchain
         run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          elif [ -d /Applications/Xcode_26.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app
+          elif [ -d /Applications/Xcode_26.1.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.1.app
+          fi
           xcodebuild -version
           xcode-select -p
           sw_vers
