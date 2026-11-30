@@ -70,7 +70,8 @@ jobs:
             -project Pearcleaner.xcodeproj \
             -scheme "$SCHEME" \
             -configuration Release \
-            -destination 'platform=macOS,arch=arm64' \
+            -destination 'generic/platform=macOS' \
+            -sdk macosx \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
