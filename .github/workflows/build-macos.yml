@@ -72,14 +72,11 @@ jobs:
             -skipPackagePluginValidation \
             APP_VERSION="$APP_VERSION" \
             APP_BUILD="$APP_BUILD" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            'CODE_SIGN_IDENTITY[sdk=macosx*]=-' \
-            DEVELOPMENT_TEAM= \
-            'DEVELOPMENT_TEAM[sdk=macosx*]=' \
-            PROVISIONING_PROFILE_SPECIFIER= \
-            CODE_SIGNING_REQUIRED=YES \
-            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
             build \
             | tee "$RUNNER_TEMP/xcodebuild.log"
 
@@ -90,6 +87,11 @@ jobs:
           APP_DIR="$RUNNER_TEMP/DerivedData/Build/Products/Release"
           APP_PATH="$APP_DIR/Pearcleaner.app"
           test -d "$APP_PATH"
+
+          # CI has no Developer ID certificate or App Groups provisioning profile,
+          # so build unsigned and re-sign ad-hoc here. --deep also covers the
+          # embedded helpers, FinderOpen extension and Sparkle framework.
+          codesign --force --deep --sign - --timestamp=none "$APP_PATH"
 
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist" || true
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Contents/Info.plist" || true
