@@ -25,7 +25,7 @@ env:
 jobs:
   build:
     name: Build Pearcleaner.app
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
 
     steps:
@@ -36,6 +36,12 @@ jobs:
 
       - name: Show toolchain
         run: |
+          if [ -d /Applications/Xcode_26.1.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.1.app
+          else
+            echo "Xcode 26.1.1 is not available on this runner" >&2
+            exit 1
+          fi
           xcodebuild -version
           xcode-select -p
           sw_vers
