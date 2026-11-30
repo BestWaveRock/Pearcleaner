@@ -25,7 +25,10 @@ env:
 jobs:
   build:
     name: Build Pearcleaner.app
-    runs-on: macos-15
+    # The arm64 macOS hosted pool is frequently exhausted and cancels jobs
+    # after 15 minutes in the queue, so build on the Intel image and cross
+    # compile for arm64 (the only slice the project ships).
+    runs-on: macos-15-intel
     timeout-minutes: 60
 
     steps:
@@ -67,7 +70,9 @@ jobs:
             -project Pearcleaner.xcodeproj \
             -scheme "$SCHEME" \
             -configuration Release \
-            -destination 'platform=macOS' \
+            -destination 'platform=macOS,arch=arm64' \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             -skipMacroValidation \
