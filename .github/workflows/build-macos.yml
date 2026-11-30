@@ -1,0 +1,133 @@
+name: Build macOS App
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "Pearcleaner/**"
+      - "Shared/**"
+      - "PearcleanerHelper/**"
+      - "PearcleanerSentinel/**"
+      - "FinderOpen/**"
+      - "Pear Resources/**"
+      - "Pearcleaner.xcodeproj/**"
+      - ".github/workflows/build-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  APP_VERSION: ${{ vars.APP_VERSION || '5.4.3' }}
+  APP_BUILD: ${{ vars.APP_BUILD || '121' }}
+  SCHEME: Pearcleaner Release
+
+jobs:
+  build:
+    name: Build Pearcleaner.app
+    # The arm64 macOS hosted pool is frequently exhausted and cancels jobs
+    # after 15 minutes in the queue, so build on the Intel image and cross
+    # compile for arm64 (the only slice the project ships).
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Show toolchain
+        run: |
+          if [ -d /Applications/Xcode_26.1.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.1.app
+          else
+            echo "Xcode 26.1.1 is not available on this runner" >&2
+            exit 1
+          fi
+          xcodebuild -version
+          xcode-select -p
+          sw_vers
+
+      - name: Resolve Swift packages
+        run: |
+          for attempt in 1 2 3; do
+            if xcodebuild -project Pearcleaner.xcodeproj \
+                -scheme "$SCHEME" \
+                -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+                -resolvePackageDependencies; then
+              exit 0
+            fi
+            echo "Package resolution attempt $attempt failed, retrying in 15s..."
+            sleep 15
+          done
+          exit 1
+
+      - name: Build (ad-hoc signed)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Pearcleaner.xcodeproj \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -sdk macosx \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
+            APP_VERSION="$APP_VERSION" \
+            APP_BUILD="$APP_BUILD" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build \
+            | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package app
+        id: package
+        run: |
+          set -euo pipefail
+          APP_DIR="$RUNNER_TEMP/DerivedData/Build/Products/Release"
+          APP_PATH="$APP_DIR/Pearcleaner.app"
+          test -d "$APP_PATH"
+
+          # CI has no Developer ID certificate or App Groups provisioning profile,
+          # so build unsigned and re-sign ad-hoc here. --deep also covers the
+          # embedded helpers, FinderOpen extension and Sparkle framework.
+          codesign --force --deep --sign - --timestamp=none "$APP_PATH"
+
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Contents/Info.plist" || true
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH" || true
+          codesign -dv --verbose=4 "$APP_PATH" 2>&1 | head -20 || true
+          lipo -archs "$APP_PATH/Contents/MacOS/Pearcleaner" || true
+
+          ZIP_NAME="Pearcleaner-${APP_VERSION}-${APP_BUILD}-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$RUNNER_TEMP/$ZIP_NAME"
+          shasum -a 256 "$RUNNER_TEMP/$ZIP_NAME" | tee "$RUNNER_TEMP/$ZIP_NAME.sha256"
+          echo "zip=$RUNNER_TEMP/$ZIP_NAME" >> "$GITHUB_OUTPUT"
+          echo "zip_name=$ZIP_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pearcleaner-macOS
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.zip }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
